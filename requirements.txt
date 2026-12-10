@@ -1,0 +1,22 @@
+# ═══════════════════════════════════════════════════════════════
+# Free Fire Guest Account Generator & REST API — Requirements
+# ═══════════════════════════════════════════════════════════════
+
+# Core HTTP & Networking
+requests>=2.31.0
+httpx>=0.27.0
+urllib3>=2.0.0
+
+# Cryptography & Security
+pycryptodome>=3.20.0
+
+# Protobuf Serialization & Parsing
+protobuf>=4.25.0
+protobuf-decoder>=0.4.0
+
+# REST API Server
+Flask>=3.0.0
+
+# Utilities & Scraping
+google-play-scraper>=1.2.7
+python-cfonts>=1.5.0
