@@ -151,6 +151,30 @@ INDIAN_DEVICES = [
 tor_process = None
 IP_ROTATION_INTERVAL = 15
 ACCOUNT_COUNTER_FOR_IP_ROTATION = 0
+AUTO_RESTART_SECONDS = 30 * 60
+
+def start_auto_restart(interval_seconds=AUTO_RESTART_SECONDS):
+    """Restart the current Python process after the configured interval."""
+    interval_seconds = max(1, int(interval_seconds))
+
+    def restart_worker():
+        time.sleep(interval_seconds)
+        print(
+            f"\n{CLR_Y}🔄 [AUTO-RESTART] 30 minutes elapsed. Restarting the server...{CLR_RESET}",
+            flush=True
+        )
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+
+    restart_thread = threading.Thread(
+        target=restart_worker,
+        name="AutoRestart",
+        daemon=True
+    )
+    restart_thread.start()
+    print(
+        f"{CLR_C}⏱️  Auto-restart enabled: every {interval_seconds // 60} minutes{CLR_RESET}",
+        flush=True
+    )
 
 def is_tor_running():
     try:
@@ -1461,7 +1485,7 @@ def mAiN():
 
 if __name__ == "__main__":
     if "--api" in sys.argv:
-        from api import run_api
+        from main import run_api
         run_api()
     else:
         mAiN()
