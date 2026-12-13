@@ -163,6 +163,7 @@ def start_auto_restart(interval_seconds=AUTO_RESTART_SECONDS):
             f"\n{CLR_Y}🔄 [AUTO-RESTART] 30 minutes elapsed. Restarting the server...{CLR_RESET}",
             flush=True
         )
+        os.closerange(3, 1024)  # release inherited listening socket so the restarted server can rebind
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
     restart_thread = threading.Thread(
