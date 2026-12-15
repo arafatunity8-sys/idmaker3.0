@@ -57,6 +57,8 @@ RELEASE_VERSION = "OB55"
 MSDK_USER_AGENT = "GarenaMSDK/4.0.44(SM-S9180 ;Android 14;en;US;app 2.132.21 2019118525;)"
 UNITY_USER_AGENT = "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)"
 OKHTTP_DATADOME_UA = "okhttp/4.12.0"
+VERSION_CONFIG_URL = "https://version.ggwhitehawk.com/live/ver.php"
+VERSION_REFRESH_SECONDS = 30 * 60
 
 DEFAULT_HEADERS = {
     'User-Agent': UNITY_USER_AGENT,
@@ -104,6 +106,37 @@ nIcKXoR = b'1e5898ccb8dfdd921f9bdea848768b64a201'
 cOnSeCuTiVe = 0
 pRiNtLoCk = threading.Lock()
 iPlOcK = threading.Lock()
+gUeStReGiStErLoCk = threading.Lock()
+gUeStReGiStErNeXtAt = 0.0
+gUeStReGiStErMiNiNtErVaL = 1.0
+gUeStReGiStErCoOlDoWn = 30.0
+
+
+class GuestRegisterRateLimitError(Exception):
+    pass
+
+
+def wait_for_guest_register_slot():
+    global gUeStReGiStErNeXtAt
+    with gUeStReGiStErLoCk:
+        now = time.monotonic()
+        delay = max(0.0, gUeStReGiStErNeXtAt - now)
+        if delay:
+            time.sleep(delay)
+        gUeStReGiStErNeXtAt = time.monotonic() + gUeStReGiStErMiNiNtErVaL
+
+
+def apply_guest_register_cooldown(retry_after=None):
+    global gUeStReGiStErNeXtAt
+    try:
+        delay = max(1.0, float(retry_after))
+    except (TypeError, ValueError):
+        delay = gUeStReGiStErCoOlDoWn
+    with gUeStReGiStErLoCk:
+        gUeStReGiStErNeXtAt = max(
+            gUeStReGiStErNeXtAt,
+            time.monotonic() + delay
+        )
 
 def log_raw_error(step_name, url, status_code, raw_data, note=None):
     with pRiNtLoCk:
@@ -163,7 +196,6 @@ def start_auto_restart(interval_seconds=AUTO_RESTART_SECONDS):
             f"\n{CLR_Y}🔄 [AUTO-RESTART] 30 minutes elapsed. Restarting the server...{CLR_RESET}",
             flush=True
         )
-        os.closerange(3, 1024)  # release inherited listening socket so the restarted server can rebind
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
     restart_thread = threading.Thread(
@@ -174,6 +206,88 @@ def start_auto_restart(interval_seconds=AUTO_RESTART_SECONDS):
     restart_thread.start()
     print(
         f"{CLR_C}⏱️  Auto-restart enabled: every {interval_seconds // 60} minutes{CLR_RESET}",
+        flush=True
+    )
+
+
+def refresh_version_config():
+    global CLIENT_VERSION, RELEASE_VERSION, MSDK_USER_AGENT
+
+    params = {
+        "version": CLIENT_VERSION,
+        "lang": "en",
+        "device": "android",
+        "channel": "android",
+        "appstore": "googleplay",
+        "region": ReGiOn,
+        "release_version": RELEASE_VERSION,
+        "whitelist_version": "1.8.1",
+        "whitelist_sp_version": "1.0.0",
+        "device_name": "samsung SM-S9180",
+        "device_CPU": "x86-64 SSE3 SSE4.1 SSE4.2 AVX",
+        "device_GPU": "Adreno (TM) 750",
+        "device_mem": "5944"
+    }
+    try:
+        response = requests.get(
+            VERSION_CONFIG_URL,
+            params=params,
+            headers={
+                "Accept": "*/*",
+                "Accept-Encoding": "deflate, gzip",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": UNITY_USER_AGENT,
+                "X-GA-SV": "1797322073",
+                "X-Unity-Version": "2018.4.12f1"
+            },
+            timeout=10,
+            verify=False
+        )
+        response.raise_for_status()
+        data = response.json()
+        remote_version = str(data.get("remote_version", "")).strip()
+        latest_release = str(data.get("latest_release_version", "")).strip()
+        if not remote_version or not latest_release:
+            raise ValueError("Version response is missing remote_version or latest_release_version")
+
+        changed = remote_version != CLIENT_VERSION or latest_release != RELEASE_VERSION
+        CLIENT_VERSION = remote_version
+        RELEASE_VERSION = latest_release
+        MSDK_USER_AGENT = (
+            "GarenaMSDK/4.0.44(SM-S9180 ;Android 14;en;US;"
+            f"app {CLIENT_VERSION} 2019118525;)"
+        )
+        DEFAULT_HEADERS["ReleaseVersion"] = RELEASE_VERSION
+        if changed:
+            print(
+                f"{CLR_G}[AUTO-UPDATE] Version updated: "
+                f"{remote_version} / {latest_release}{CLR_RESET}",
+                flush=True
+            )
+        return True
+    except Exception as e:
+        print(f"{CLR_Y}[AUTO-UPDATE] Version check failed: {e}{CLR_RESET}", flush=True)
+        return False
+
+
+def start_version_auto_update(interval_seconds=VERSION_REFRESH_SECONDS):
+    interval_seconds = max(60, int(interval_seconds))
+
+    def update_worker():
+        while True:
+            time.sleep(interval_seconds)
+            refresh_version_config()
+
+    refresh_version_config()
+    update_thread = threading.Thread(
+        target=update_worker,
+        name="VersionAutoUpdate",
+        daemon=True
+    )
+    update_thread.start()
+    print(
+        f"{CLR_C}⏱️  Version auto-update enabled: every "
+        f"{interval_seconds // 60} minutes{CLR_RESET}",
         flush=True
     )
 
@@ -500,6 +614,7 @@ def RoFl(session, password):
     last_err = None
     
     for url in endpoints:
+        wait_for_guest_register_slot()
         headers = {
             "Accept": "application/json",
             "Accept-Encoding": "gzip",
@@ -520,7 +635,11 @@ def RoFl(session, password):
                 else:
                     last_err = f"Register failed: {data}"
             elif resp.status_code == 429:
+                retry_after = resp.headers.get("Retry-After")
+                apply_guest_register_cooldown(retry_after)
                 last_err = "429 Too Many Requests (Rate limited)"
+                if retry_after:
+                    last_err += f"; retry after {retry_after} seconds"
             else:
                 last_err = f"HTTP {resp.status_code}: {resp.text}"
         except Exception as e:
@@ -595,6 +714,54 @@ def wOw(func, session, *args, max_retries=3, **kwargs):
 def hAhA(session, password):
     return RoFl(session, password)
 
+
+def gEnNiCkNaMe(session, language="en"):
+    url = "https://loginbp.ppmainecoonghj.com/GenerateNickname"
+    request_fields = {
+        "1": str(language or "en"),
+        "2": uuid.uuid4().hex
+    }
+    headers = {
+        "Accept": "*/*",
+        "Accept-Encoding": "deflate, gzip",
+        "Authorization": "Bearer",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "loginbp.ppmainecoonghj.com",
+        "ReleaseVersion": RELEASE_VERSION,
+        "User-Agent": UNITY_USER_AGENT,
+        "X-GA": "v1 1",
+        "X-GA-SV": "1797320727",
+        "X-Unity-Version": "2018.4.12f1"
+    }
+    response = session.post(
+        url,
+        headers=headers,
+        data=Noob(xPro(request_fields)),
+        timeout=10
+    )
+    if response.status_code != 200:
+        log_raw_error(
+            "GenerateNickname",
+            url,
+            response.status_code,
+            response.content,
+            note="GenerateNickname HTTP error"
+        )
+        raise Exception(f"GenerateNickname failed with HTTP {response.status_code}")
+
+    decoded = Pro(response.content)
+    nickname = decoded.get(1)
+    if isinstance(nickname, bytes):
+        nickname = nickname.decode("utf-8", errors="ignore")
+    if not isinstance(nickname, str):
+        raise Exception(f"GenerateNickname returned no nickname: {decoded}")
+
+    nickname = nickname.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{3,12}", nickname):
+        raise Exception(f"GenerateNickname returned invalid nickname: {nickname}")
+    return nickname
+
+
 def lMaO(session, uid, password):
     url = "https://100067.connect.garena.com/oauth/guest/token/grant"
     hdrs = {
@@ -649,22 +816,22 @@ def lMaO(session, uid, password):
         log_raw_error("TokenGrant_v2", url2, "Exception", str(e), note="TokenGrant v2 exception")
         raise
 
-def gG(session, name, access_token, open_id, region, is_ghost=False):
+def gG(session, name, access_token, open_id, region, is_ghost=False, use_generated_name=False):
     global cOnSeCuTiVe
     url = "https://loginbp.ppmainecoonghj.com/MajorRegister"
     host = "loginbp.ppmainecoonghj.com"
-    clean_name = name[:7]
-    if any(banned in clean_name.lower() for banned in ["garen", "freefire", "admin", "moderator", "hack", "cheat", "official"]):
-        clean_name = f"P{yEet(5)}"
-    if len(clean_name) < 3:
-        clean_name = f"{clean_name}{yEet(3 - len(clean_name))}"
-    
-    # Clean natural gamer tag without regex-triggering unicode superscript numbers
-    suffix = str(random.randint(100, 9999))
-    if len(clean_name) + len(suffix) + 1 <= 12:
-        name = f"{clean_name}_{suffix}"
-    else:
-        name = f"{clean_name[:8]}{suffix[:4]}"
+    if not use_generated_name:
+        clean_name = name[:7]
+        if any(banned in clean_name.lower() for banned in ["garen", "freefire", "admin", "moderator", "hack", "cheat", "official"]):
+            clean_name = f"P{yEet(5)}"
+        if len(clean_name) < 3:
+            clean_name = f"{clean_name}{yEet(3 - len(clean_name))}"
+
+        suffix = str(random.randint(100, 9999))
+        if len(clean_name) + len(suffix) + 1 <= 12:
+            name = f"{clean_name}_{suffix}"
+        else:
+            name = f"{clean_name[:8]}{suffix[:4]}"
     lang_code = "pt" if is_ghost else rEgIoNlAnG.get(region.upper(), "en")
     encoded_result = fInE(open_id)
     field_unicode = yAy(encoded_result)
@@ -1184,7 +1351,27 @@ class AcCoUnTcReAtOr:
                     return None
             
             access_token, open_id = wOw(lMaO, session, uid, api_pass)
-            reg_resp = wOw(gG, session, self.nickname_prefix, access_token, open_id, self.region, self.ghost)
+            language = "pt" if self.ghost else rEgIoNlAnG.get(self.region, "en")
+            try:
+                generated_name = wOw(gEnNiCkNaMe, session, language)
+            except Exception as e:
+                with pRiNtLoCk:
+                    print(
+                        f"⚠️ [Thread-{thread_id}] GenerateNickname failed; "
+                        f"using local name: {e}",
+                        flush=True
+                    )
+                generated_name = self.nickname_prefix
+            reg_resp = wOw(
+                gG,
+                session,
+                generated_name,
+                access_token,
+                open_id,
+                self.region,
+                self.ghost,
+                use_generated_name=True
+            )
             account_id = reg_resp.get(3)
             if not account_id:
                 raise Exception("No account_id")
@@ -1455,6 +1642,7 @@ def select_threads(total):
             sys.exit(0)
 
 def mAiN():
+    start_version_auto_update()
     bAnNeR()
     region = select_region()
     total = select_total()
