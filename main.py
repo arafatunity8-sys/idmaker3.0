@@ -150,7 +150,6 @@ def create_endpoint():
 
 def run_api(host="0.0.0.0", port=5000, debug=False):
     if not debug:
-        app.start_auto_restart()
         app.start_version_auto_update()
     banner = f"""
 ====================================================================
